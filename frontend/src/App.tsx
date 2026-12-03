@@ -45,6 +45,7 @@ export const App: React.FC = () => {
 
   // Gemini Settings State
   const [hasApiKey, setHasApiKey] = useState<boolean>(false);
+  const [geminiModel, setGeminiModel] = useState<string>('gemini-2.5-flash');
   const [totalApiCalls, setTotalApiCalls] = useState<number>(0);
   const [cacheHits, setCacheHits] = useState<number>(0);
 
@@ -55,6 +56,7 @@ export const App: React.FC = () => {
         const settingsRes = await api.getSettings();
         if (settingsRes.success) {
           setHasApiKey(settingsRes.gemini.hasKey);
+          setGeminiModel(settingsRes.gemini.model);
           setTotalApiCalls(settingsRes.gemini.totalCalls);
           setCacheHits(settingsRes.cache.hits);
         }
@@ -100,6 +102,7 @@ export const App: React.FC = () => {
     api.getSettings().then((res) => {
       if (res.success) {
         setHasApiKey(res.gemini.hasKey);
+        setGeminiModel(res.gemini.model);
         setTotalApiCalls(res.gemini.totalCalls);
         setCacheHits(res.cache.hits);
       }
@@ -154,6 +157,7 @@ export const App: React.FC = () => {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           hasApiKey={hasApiKey}
+          geminiModel={geminiModel}
           totalApiCalls={totalApiCalls}
           cacheHits={cacheHits}
         />
@@ -195,11 +199,13 @@ export const App: React.FC = () => {
       </div>
 
       {/* Suggested Reply Modal */}
-      <ReplyModal
-        review={replyModalReview}
-        onClose={() => setReplyModalReview(null)}
-        onReplyGenerated={handleReplyGenerated}
-      />
+      {replyModalReview && (
+        <ReplyModal
+          review={replyModalReview}
+          onClose={() => setReplyModalReview(null)}
+          onReplyGenerated={handleReplyGenerated}
+        />
+      )}
     </div>
   );
 };

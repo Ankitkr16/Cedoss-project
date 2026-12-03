@@ -15,9 +15,10 @@ import { ProcessingMetrics, GlobalInsights } from '../../types';
 interface SummaryCardsProps {
   metrics: ProcessingMetrics | null;
   insights: GlobalInsights | null;
+  failedError?: string;
 }
 
-export const SummaryCards: React.FC<SummaryCardsProps> = ({ metrics, insights }) => {
+export const SummaryCards: React.FC<SummaryCardsProps> = ({ metrics, insights, failedError }) => {
   if (!metrics || !insights) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -141,6 +142,21 @@ export const SummaryCards: React.FC<SummaryCardsProps> = ({ metrics, insights })
           </span>
         </div>
       </div>
+
+      {metrics.failed_count > 0 && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-800">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold">
+              AI analysis failed for {metrics.failed_count} review{metrics.failed_count > 1 ? 's' : ''}.
+            </span>{' '}
+            <span>
+              {failedError ||
+                'Check your Gemini API key, quota, or model configuration in the Settings tab and reload.'}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

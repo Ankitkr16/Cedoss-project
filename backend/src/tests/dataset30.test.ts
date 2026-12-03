@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { parseCsvContent, cleanReviews } from '../services/cleaningService.js';
 import { BatchProcessor } from '../services/batchProcessor.js';
-import { CacheService } from '../services/cacheService.js';
+import { CacheService, persistentCache } from '../services/cacheService.js';
 import { geminiService } from '../services/geminiService.js';
 import { generateInsights } from '../services/insightsService.js';
 
@@ -16,6 +16,10 @@ describe('30-Review Assessment Dataset Full Lifecycle Test', () => {
     if (fs.existsSync(tempCachePath)) {
       fs.unlinkSync(tempCachePath);
     }
+    const tempCache = new CacheService(tempCachePath);
+    vi.spyOn(persistentCache, 'get').mockImplementation((hash) => tempCache.get(hash));
+    vi.spyOn(persistentCache, 'set').mockImplementation((hash, res) => tempCache.set(hash, res));
+    vi.spyOn(persistentCache, 'has').mockImplementation((hash) => tempCache.has(hash));
     processor = new BatchProcessor();
   });
 

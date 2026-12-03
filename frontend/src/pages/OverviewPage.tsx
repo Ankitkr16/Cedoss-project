@@ -27,6 +27,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onOpenReplyModal,
   onViewAllReviews,
 }) => {
+  const firstFailedError = reviews.find((r) => r.analysis_status === 'analysis_failed')?.error_reason;
+
   return (
     <div className="space-y-6">
       {/* Page Title */}
@@ -45,7 +47,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       />
 
       {/* KPI Stat Cards */}
-      <SummaryCards metrics={metrics} insights={insights} />
+      <SummaryCards metrics={metrics} insights={insights} failedError={firstFailedError} />
 
       {/* Visual Analytics */}
       <AnalyticsCharts insights={insights} />

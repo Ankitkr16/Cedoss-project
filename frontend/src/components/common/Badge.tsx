@@ -1,8 +1,29 @@
 import React from 'react';
-import { Sentiment, PermittedTopic } from '../../types';
+import { Sentiment, PermittedTopic, AnalysisStatus } from '../../types';
 
-export const SentimentBadge: React.FC<{ sentiment?: Sentiment }> = ({ sentiment }) => {
+export const SentimentBadge: React.FC<{
+  sentiment?: Sentiment;
+  status?: AnalysisStatus;
+  errorReason?: string;
+}> = ({ sentiment, status, errorReason }) => {
   if (!sentiment) {
+    if (status === 'analysis_failed') {
+      return (
+        <span
+          title={errorReason || 'AI analysis failed'}
+          className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200"
+        >
+          Failed
+        </span>
+      );
+    }
+    if (status === 'skipped_empty') {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200">
+          Skipped
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
         Pending

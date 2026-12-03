@@ -20,6 +20,7 @@ const __dirname = path.dirname(__filename);
 let currentReviews: EnrichedReview[] = [];
 let currentMetrics: ProcessingMetrics | null = null;
 let currentCleaningStats: CleaningStats | null = null;
+let initSamplePromise: Promise<void> | null = null;
 
 // Locate sample reviews.csv across multiple possible execution roots
 export const getSampleCsvPath = (): string => {
@@ -36,24 +37,30 @@ export const getSampleCsvPath = (): string => {
 };
 
 // Initialize with the sample assessment dataset on startup if available
-export const initSampleDataset = async () => {
-  try {
-    const samplePath = getSampleCsvPath();
-    if (fs.existsSync(samplePath)) {
-      const sampleContent = fs.readFileSync(samplePath, 'utf-8');
-      const rawRows = parseCsvContent(sampleContent);
-      const cleaningResult = cleanReviews(rawRows);
-      currentCleaningStats = cleaningResult.stats;
-      const { reviews: enriched, metrics } = await batchProcessor.processReviews(
-        cleaningResult.reviews
-      );
-      currentReviews = enriched;
-      currentMetrics = metrics;
-      console.log(`[ReviewLens] Preloaded ${currentReviews.length} reviews from ${samplePath}.`);
+export const initSampleDataset = (): Promise<void> => {
+  if (initSamplePromise) return initSamplePromise;
+
+  initSamplePromise = (async () => {
+    try {
+      const samplePath = getSampleCsvPath();
+      if (fs.existsSync(samplePath)) {
+        const sampleContent = fs.readFileSync(samplePath, 'utf-8');
+        const rawRows = parseCsvContent(sampleContent);
+        const cleaningResult = cleanReviews(rawRows);
+        currentCleaningStats = cleaningResult.stats;
+        const { reviews: enriched, metrics } = await batchProcessor.processReviews(
+          cleaningResult.reviews
+        );
+        currentReviews = enriched;
+        currentMetrics = metrics;
+        console.log(`[ReviewLens] Preloaded ${currentReviews.length} reviews from ${samplePath}.`);
+      }
+    } catch (err: any) {
+      console.warn('[ReviewLens] Could not preload sample reviews on startup:', err.message);
     }
-  } catch (err: any) {
-    console.warn('[ReviewLens] Could not preload sample reviews on startup:', err.message);
-  }
+  })();
+
+  return initSamplePromise;
 };
 
 initSampleDataset();
@@ -109,6 +116,7 @@ export const uploadReviews = async (req: Request, res: Response) => {
 
     currentReviews = enriched;
     currentMetrics = metrics;
+    currentCleaningStats = cleaningResult.stats;
 
     const insights = generateInsights(currentReviews);
 
@@ -131,6 +139,10 @@ export const uploadReviews = async (req: Request, res: Response) => {
 
 export const loadSampleReviews = async (req: Request, res: Response) => {
   try {
+    if (initSamplePromise) {
+      await initSamplePromise;
+    }
+
     const samplePath = getSampleCsvPath();
     if (!fs.existsSync(samplePath)) {
       return res.status(404).json({
@@ -149,6 +161,8 @@ export const loadSampleReviews = async (req: Request, res: Response) => {
 
     currentReviews = enriched;
     currentMetrics = metrics;
+    currentCleaningStats = cleaningResult.stats;
+    currentCleaningStats = cleaningResult.stats;
 
     const insights = generateInsights(currentReviews);
 
@@ -169,8 +183,12 @@ export const loadSampleReviews = async (req: Request, res: Response) => {
   }
 };
 
-export const getReviews = (req: Request, res: Response) => {
+export const getReviews = async (req: Request, res: Response) => {
   try {
+    if (currentReviews.length === 0 && initSamplePromise) {
+      await initSamplePromise;
+    }
+
     let filtered = [...currentReviews];
 
     const {

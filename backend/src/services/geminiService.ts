@@ -48,15 +48,32 @@ You must return a JSON array containing one object per input review with exactly
 - "needs_reply": boolean (true if requires customer service intervention, false otherwise)
 `;
 
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+
+const PREFERRED_FLASH_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3-flash-preview',
+  'gemini-3.8-flash',
+  'gemini-flash-latest',
+];
+
+function stripMarkdownCodeFences(raw: string): string {
+  return raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+}
+
 export class GeminiService {
   private genAI: GoogleGenerativeAI | null = null;
   private modelName: string;
   private apiKey: string | null = null;
+  private resolvingModelPromise: Promise<string | null> | null = null;
   public totalApiCalls = 0;
 
   constructor(config?: GeminiConfig) {
     this.apiKey = config?.apiKey || process.env.GEMINI_API_KEY || null;
-    this.modelName = config?.modelName || process.env.GEMINI_MODEL || 'gemini-1.5-flash';
+    this.modelName = config?.modelName || process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
 
     if (this.apiKey) {
       this.genAI = new GoogleGenerativeAI(this.apiKey);
@@ -74,6 +91,121 @@ export class GeminiService {
       model: this.modelName,
       totalCalls: this.totalApiCalls,
     };
+  }
+
+  private isModelNotFoundError(err: any): boolean {
+    const status = err?.status || err?.statusCode;
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      status === 404 ||
+      msg.includes('404 not found') ||
+      (msg.includes('models/') && msg.includes('not found')) ||
+      msg.includes('not supported for generatecontent')
+    );
+  }
+
+  /**
+   * Queries Gemini ListModels endpoint to automatically select an active generateContent Flash model
+   * if the configured model ID is deprecated or unavailable (404).
+   */
+  public async resolveWorkingModel(failedModel?: string): Promise<string | null> {
+    if (!this.apiKey) return null;
+    if (this.resolvingModelPromise) {
+      return this.resolvingModelPromise;
+    }
+
+    this.resolvingModelPromise = (async () => {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(this.apiKey!)}`
+        );
+        if (!res.ok) return null;
+
+        const data = (await res.json()) as {
+          models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+        };
+        const available = (data.models || [])
+          .filter(
+            (m) =>
+              m.name &&
+              Array.isArray(m.supportedGenerationMethods) &&
+              m.supportedGenerationMethods.includes('generateContent')
+          )
+          .map((m) => m.name!.replace(/^models\//, ''))
+          .filter((name) => name !== failedModel);
+
+        if (available.length === 0) return null;
+
+        for (const preferred of PREFERRED_FLASH_MODELS) {
+          if (available.includes(preferred)) {
+            return preferred;
+          }
+        }
+
+        const anyFlash = available.find(
+          (name) =>
+            name.includes('flash') &&
+            !name.includes('tts') &&
+            !name.includes('audio') &&
+            !name.includes('image') &&
+            !name.includes('robotics') &&
+            !name.includes('computer-use')
+        );
+        if (anyFlash) return anyFlash;
+
+        const anyGemini = available.find(
+          (name) =>
+            name.includes('gemini') &&
+            !name.includes('embedding') &&
+            !name.includes('aqa') &&
+            !name.includes('imagen') &&
+            !name.includes('veo')
+        );
+        return anyGemini || available[0];
+      } catch (err) {
+        console.warn('[GeminiService] Failed to query ListModels for fallback:', err);
+        return null;
+      } finally {
+        this.resolvingModelPromise = null;
+      }
+    })();
+
+    return this.resolvingModelPromise;
+  }
+
+  private async callGenerateContent(
+    prompt: string,
+    options: { systemInstruction?: string; responseMimeType?: string; temperature: number }
+  ): Promise<string> {
+    const runWithCurrentModel = async (): Promise<string> => {
+      const model = this.genAI!.getGenerativeModel({
+        model: this.modelName,
+        generationConfig: {
+          ...(options.responseMimeType ? { responseMimeType: options.responseMimeType } : {}),
+          temperature: options.temperature,
+        },
+        ...(options.systemInstruction ? { systemInstruction: options.systemInstruction } : {}),
+      });
+      const res = await model.generateContent(prompt);
+      return res.response.text();
+    };
+
+    try {
+      return await runWithCurrentModel();
+    } catch (err: any) {
+      if (this.isModelNotFoundError(err)) {
+        const previousModel = this.modelName;
+        const fallbackModel = await this.resolveWorkingModel(previousModel);
+        if (fallbackModel && fallbackModel !== previousModel) {
+          console.warn(
+            `[GeminiService] Model "${previousModel}" unavailable (404). Switching to "${fallbackModel}".`
+          );
+          this.modelName = fallbackModel;
+          return await runWithCurrentModel();
+        }
+      }
+      throw err;
+    }
   }
 
   /**
@@ -140,23 +272,17 @@ ${JSON.stringify(promptPayload, null, 2)}
     // 1. Initial LLM call with network retry
     let responseText = await this.executeWithRetry(async () => {
       this.totalApiCalls++;
-      const model = this.genAI!.getGenerativeModel({
-        model: this.modelName,
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.1,
-        },
+      return await this.callGenerateContent(userPrompt, {
+        responseMimeType: 'application/json',
+        temperature: 0.1,
         systemInstruction: SYSTEM_INSTRUCTION_PROMPT,
       });
-
-      const res = await model.generateContent(userPrompt);
-      return res.response.text();
     });
 
     // 2. Schema validation with corrective retry if needed
     let parsedJson: any;
     try {
-      parsedJson = JSON.parse(responseText);
+      parsedJson = JSON.parse(stripMarkdownCodeFences(responseText));
       // If LLM wrapped in a top-level property like { reviews: [...] }
       if (!Array.isArray(parsedJson) && parsedJson && Array.isArray(parsedJson.reviews)) {
         parsedJson = parsedJson.reviews;
@@ -194,21 +320,15 @@ ${JSON.stringify(promptPayload, null, 2)}
 
       responseText = await this.executeWithRetry(async () => {
         this.totalApiCalls++;
-        const model = this.genAI!.getGenerativeModel({
-          model: this.modelName,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.0,
-          },
+        return await this.callGenerateContent(correctivePrompt, {
+          responseMimeType: 'application/json',
+          temperature: 0.0,
           systemInstruction: SYSTEM_INSTRUCTION_PROMPT,
         });
-
-        const res = await model.generateContent(correctivePrompt);
-        return res.response.text();
       });
 
       try {
-        let retryParsed = JSON.parse(responseText);
+        let retryParsed = JSON.parse(stripMarkdownCodeFences(responseText));
         if (!Array.isArray(retryParsed) && retryParsed && Array.isArray(retryParsed.reviews)) {
           retryParsed = retryParsed.reviews;
         }
@@ -270,15 +390,10 @@ Provide ONLY the text of the reply. Do not wrap in quotes or add preamble.
 
     return await this.executeWithRetry(async () => {
       this.totalApiCalls++;
-      const model = this.genAI!.getGenerativeModel({
-        model: this.modelName,
-        generationConfig: {
-          temperature: 0.3,
-        },
+      const text = await this.callGenerateContent(prompt, {
+        temperature: 0.3,
       });
-
-      const res = await model.generateContent(prompt);
-      return res.response.text().trim();
+      return text.trim();
     });
   }
 }

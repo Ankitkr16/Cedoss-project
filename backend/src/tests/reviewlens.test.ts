@@ -375,5 +375,51 @@ describe('ReviewLens Test Suite', () => {
       expect(res.text).toContain('R030');
     });
   });
+
+  // 11. Model 404 fallback & markdown-fenced JSON parsing
+  describe('11. Model 404 Auto-Discovery & Markdown JSON Resilience', () => {
+    it('discovers an active Flash model via ListModels when configured model returns 404', async () => {
+      const gemini = new GeminiService({ apiKey: 'dummy_key', modelName: 'gemini-1.5-flash' });
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          models: [
+            { name: 'models/embedding-001', supportedGenerationMethods: ['embedContent'] },
+            { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+          ],
+        }),
+      } as any);
+
+      const usedModels: string[] = [];
+      (gemini as any).genAI = {
+        getGenerativeModel: ({ model }: { model: string }) => ({
+          generateContent: async () => {
+            usedModels.push(model);
+            if (model === 'gemini-1.5-flash') {
+              const err: any = new Error('[404 Not Found] models/gemini-1.5-flash is not found');
+              err.status = 404;
+              throw err;
+            }
+            return {
+              response: {
+                text: () =>
+                  '```json\n[{"review_id":"R001","sentiment":"positive","topics":["quality"],"summary":"Great item.","needs_reply":false}]\n```',
+              },
+            };
+          },
+        }),
+      };
+
+      const result = await gemini.analyzeBatch([
+        { review_id: 'R001', product: 'Test', rating: 5, review_text: 'Great item' },
+      ]);
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(usedModels).toEqual(['gemini-1.5-flash', 'gemini-2.5-flash']);
+      expect(gemini.getStatus().model).toBe('gemini-2.5-flash');
+      expect(result.get('R001')?.sentiment).toBe('positive');
+    });
+  });
 });
 

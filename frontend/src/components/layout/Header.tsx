@@ -8,6 +8,7 @@ interface HeaderProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
   hasApiKey: boolean;
+  geminiModel?: string;
   totalApiCalls: number;
   cacheHits: number;
 }
@@ -19,6 +20,7 @@ export const Header: React.FC<HeaderProps> = ({
   searchQuery,
   onSearchChange,
   hasApiKey,
+  geminiModel,
   totalApiCalls,
   cacheHits,
 }) => {
@@ -59,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
           {hasApiKey ? (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span className="text-slate-700">Gemini 1.5</span>
+              <span className="text-slate-700">{geminiModel || 'Gemini Active'}</span>
             </>
           ) : (
             <>

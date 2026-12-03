@@ -300,7 +300,11 @@ export const ReviewsTable: React.FC<ReviewsTableProps> = ({
 
                     {/* Sentiment */}
                     <td className="py-3 px-3.5 whitespace-nowrap">
-                      <SentimentBadge sentiment={r.sentiment} />
+                      <SentimentBadge
+                        sentiment={r.sentiment}
+                        status={r.analysis_status}
+                        errorReason={r.error_reason}
+                      />
                     </td>
 
                     {/* Topics */}
@@ -318,6 +322,10 @@ export const ReviewsTable: React.FC<ReviewsTableProps> = ({
                     <td className="py-3 px-4 text-slate-700 font-medium leading-relaxed">
                       {r.summary ? (
                         <p className="line-clamp-2">{r.summary}</p>
+                      ) : r.analysis_status === 'analysis_failed' ? (
+                        <span className="text-rose-600 text-[11px] line-clamp-2" title={r.error_reason}>
+                          {r.error_reason || 'AI analysis failed'}
+                        </span>
                       ) : (
                         <span className="text-slate-400 italic">No summary</span>
                       )}

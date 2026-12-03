@@ -80,44 +80,69 @@ export function generateInsights(reviews: EnrichedReview[]): GlobalInsights {
     negative: total > 0 ? Number(((negativeCount / total) * 100).toFixed(1)) : 0,
   };
 
-  // Generate top complaints and praises by grouping summaries and topics
-  const complaintItems: { topic: string; summary: string; count: number; products: Set<string> }[] = [];
-  const praiseItems: { topic: string; summary: string; count: number; products: Set<string> }[] = [];
+  // Deduplicate complaints and praises by normalized summary and rank top 3
+  const complaintMap = new Map<
+    string,
+    { topic: string; summary: string; count: number; products: Set<string> }
+  >();
+  const praiseMap = new Map<
+    string,
+    { topic: string; summary: string; count: number; products: Set<string> }
+  >();
 
   for (const r of analyzedReviews) {
     if (r.sentiment === 'negative' && r.summary) {
+      const key = r.summary.trim().toLowerCase();
       const topic = r.topics?.[0] || 'quality';
-      complaintItems.push({
-        topic,
-        summary: r.summary,
-        count: 1,
-        products: new Set([r.product]),
-      });
+      const existing = complaintMap.get(key);
+      if (existing) {
+        existing.count++;
+        existing.products.add(r.product);
+      } else {
+        complaintMap.set(key, {
+          topic,
+          summary: r.summary,
+          count: 1,
+          products: new Set([r.product]),
+        });
+      }
     } else if (r.sentiment === 'positive' && r.summary) {
+      const key = r.summary.trim().toLowerCase();
       const topic = r.topics?.[0] || 'quality';
-      praiseItems.push({
-        topic,
-        summary: r.summary,
-        count: 1,
-        products: new Set([r.product]),
-      });
+      const existing = praiseMap.get(key);
+      if (existing) {
+        existing.count++;
+        existing.products.add(r.product);
+      } else {
+        praiseMap.set(key, {
+          topic,
+          summary: r.summary,
+          count: 1,
+          products: new Set([r.product]),
+        });
+      }
     }
   }
 
-  // Deduplicate and rank top 3 complaints and praises
-  const topComplaints = complaintItems.slice(0, 3).map((item) => ({
-    topic: item.topic,
-    summary: item.summary,
-    count: item.count,
-    products: Array.from(item.products),
-  }));
+  const topComplaints = Array.from(complaintMap.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+    .map((item) => ({
+      topic: item.topic,
+      summary: item.summary,
+      count: item.count,
+      products: Array.from(item.products),
+    }));
 
-  const topPraises = praiseItems.slice(0, 3).map((item) => ({
-    topic: item.topic,
-    summary: item.summary,
-    count: item.count,
-    products: Array.from(item.products),
-  }));
+  const topPraises = Array.from(praiseMap.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+    .map((item) => ({
+      topic: item.topic,
+      summary: item.summary,
+      count: item.count,
+      products: Array.from(item.products),
+    }));
 
   // Generate per-product insights
   const productInsights: ProductInsight[] = [];

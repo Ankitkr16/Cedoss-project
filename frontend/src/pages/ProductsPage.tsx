@@ -165,7 +165,7 @@ export const ProductsPage: React.FC<ProductsPageProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-semibold text-slate-900">{r.review_id}</span>
                       <RatingBadge rating={r.rating} />
-                      <SentimentBadge sentiment={r.sentiment} />
+                      <SentimentBadge sentiment={r.sentiment} status={r.analysis_status} errorReason={r.error_reason} />
                     </div>
                     {r.needs_reply && (
                       <button

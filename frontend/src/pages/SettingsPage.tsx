@@ -143,7 +143,7 @@ export const SettingsPage: React.FC = () => {
             )}
           </div>
           <div className="text-xs text-slate-500">
-            Model: <strong className="text-slate-800">{geminiStatus?.model || 'gemini-1.5-flash'}</strong>
+            Model: <strong className="text-slate-800">{geminiStatus?.model || 'gemini-2.5-flash'}</strong>
           </div>
         </div>
 
